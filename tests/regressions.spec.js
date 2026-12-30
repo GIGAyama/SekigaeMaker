@@ -7,8 +7,6 @@ const INDEX_HTML = `file://${path.resolve(__dirname, '../index.html')}`;
 
 async function open(page, { width = 1600, height = 1000 } = {}) {
   await page.setViewportSize({ width, height });
-  // 解析タグはテストでは読まない（外へ出ない環境でも同じ結果になるように）
-  await page.route(/googletagmanager\.com/, (r) => r.abort());
   await page.addInitScript(() => {
     if (!sessionStorage.getItem('__init')) {
       localStorage.setItem('newFeatureModal_v3', 'true');
@@ -437,5 +435,24 @@ test.describe('コピペで入力', () => {
     expect(r.g).toEqual(['male', 'female', 'female']);
     // 全員に男女の印があったので、「男女を設定」へは切りかえない
     expect(r.mode).toBe('name');
+  });
+});
+
+test.describe('外部への通信', () => {
+  test('開いて、席替えして、名前を入れても、外へ何も送らない', async ({ page }) => {
+    const external = [];
+    page.on('request', (r) => {
+      if (/^(https?|wss?):/.test(r.url())) external.push(r.url());
+    });
+    await page.route(/^https?:/, (r) => r.abort());
+    await open(page);
+    await demo(page);
+    await page.getByRole('button', { name: '席替え', exact: true }).first().click();
+    await page.waitForFunction(() => app.nextSeatsTable.flat().some((n) => n));
+    await page.locator('[data-seat="0-0"]').fill('検査太郎');
+    await page.locator('[data-seat="0-0"]').press('Enter');
+    await page.waitForTimeout(500);
+    expect(external).toEqual([]);
+    expect(await page.evaluate(() => typeof window.gtag)).toBe('undefined');
   });
 });
